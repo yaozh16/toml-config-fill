@@ -1,4 +1,4 @@
-//! Provides typed TOML configuration, field comments, and opt-in file persistence.
+#![doc = include_str!("../docs/guide.md")]
 
 mod config;
 #[doc(hidden)]

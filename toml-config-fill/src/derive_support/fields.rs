@@ -126,6 +126,23 @@ impl<T: Config> FieldKeys for FieldSchema<Vec<T>> {
     }
 }
 
+// Optional lists use the same element metadata as present lists.
+impl<T: Config> FieldKeys for FieldSchema<Option<Vec<T>>> {
+    fn prepare_nested(self, input: &Item, defaults: &mut Item) {
+        FieldSchema::<Vec<T>>::new().prepare_nested(input, defaults);
+    }
+
+    fn recognizes_field(self, key: &str) -> bool {
+        FieldSchema::<Vec<T>>::new().recognizes_field(key)
+    }
+    fn collect_field(self, key: &str, item: &Item, path: &str, unknown: &mut Vec<String>) {
+        FieldSchema::<Vec<T>>::new().collect_field(key, item, path, unknown);
+    }
+    fn collect_nested(self, item: &Item, path: &str, unknown: &mut Vec<String>) {
+        FieldSchema::<Vec<T>>::new().collect_nested(item, path, unknown);
+    }
+}
+
 // Dynamic keys identify configurations. Only their values have a closed field set.
 macro_rules! map_fields {
     ($map:ty, $($parameter:ident),*) => {

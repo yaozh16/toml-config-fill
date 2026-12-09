@@ -12,35 +12,63 @@ use toml_edit::{DocumentMut, Item, Table};
 /// Whether parsing supplied defaults that should be written back.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ConfigState {
+    /// The serialized configuration has no missing keys to fill.
     Clean,
+    /// The serialized configuration contains keys absent from the input.
     Dirty,
 }
 
 /// A failure while parsing or persisting a configuration.
 #[derive(Debug, Error)]
 pub enum ConfigError {
+    /// Reading, writing, backing up, or replacing the file failed.
     #[error("configuration file I/O failed: {0}")]
     Io(#[from] io::Error),
+    /// The source document is not valid TOML.
     #[error("invalid TOML document: {0}")]
     Toml(#[from] toml_edit::TomlError),
+    /// A locator component is not a regular table. The payload is its path.
     #[error("expected a TOML table at {0}")]
     ExpectedTable(String),
+    /// Deserialization or serialization failed, with the underlying error text.
     #[error("invalid configuration: {0}")]
     InvalidValue(String),
 }
 
 /// A configuration unit that can be nested in another TOML table.
+///
+/// Derive this trait with `#[derive(serde::Serialize, Config)]` on a struct with
+/// named fields. The derive also implements `serde::Deserialize` and generates
+/// a sparse override type. See the [crate guide](crate) for examples.
 pub trait Config: Sized {
     /// Parses a table and reports whether defaults need to be written back.
+    ///
+    /// This operation performs no file I/O. Derived implementations apply Serde
+    /// defaults and serialize the result to detect missing keys.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError::InvalidValue`] if deserialization or serialization
+    /// fails. Missing required fields and values with the wrong type are errors.
     fn parse_toml_table(table: &Table) -> Result<(Self, ConfigState), ConfigError>;
 
     /// Builds a self-contained table, including any comments supplied by this unit.
+    ///
+    /// # Panics
     ///
     /// Derived implementations panic if the value cannot be represented in TOML.
     /// Use `try_to_toml_table` to handle that error.
     fn to_toml_table(&self) -> Table;
 
     /// Builds a self-contained table and reports any serialization error.
+    ///
+    /// Derived implementations include field documentation as TOML comments.
+    /// The default implementation delegates to [`Self::to_toml_table`].
+    ///
+    /// # Errors
+    ///
+    /// Derived implementations return [`ConfigError::InvalidValue`] for values
+    /// TOML cannot represent.
     fn try_to_toml_table(&self) -> Result<Table, ConfigError> {
         Ok(self.to_toml_table())
     }
@@ -86,9 +114,22 @@ pub trait Config: Sized {
 }
 
 /// A configuration unit that can be loaded from and saved to a TOML file.
+///
+/// Implement this trait without overriding its methods to use the default file
+/// operations. Locators contain literal table keys, one per level.
+/// Writes create parent directories and back up existing files before replacing
+/// them. See the [crate guide](crate) for backup names and persistence behavior.
 pub trait RootConfig: Config {
     /// Reads the selected table without writing to disk.
     /// An empty locator selects the document root.
+    /// A missing file or selected table is parsed as an empty table, so required
+    /// fields still need values or defaults. Detected unknown fields are reported
+    /// to standard error.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError`] for read errors, invalid TOML, a non-table locator
+    /// component, or invalid configuration values.
     fn load(path: &Path, locator: &[&str]) -> Result<Self, ConfigError> {
         let document = read_document(path)?.unwrap_or_default();
         let (config, _) = parse_config_at::<Self>(document.as_table(), locator)?;
@@ -97,6 +138,15 @@ pub trait RootConfig: Config {
 
     /// Reads once and writes back if the file or table is missing or defaults were supplied.
     /// An empty locator selects the document root.
+    ///
+    /// Completion preserves existing values, comments, and unknown keys. Newly
+    /// inserted fields receive their documentation comments. A complete file is
+    /// left untouched. Missing files and tables must be readable from defaults.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::load`], plus serialization, backup, and
+    /// write errors. Parsing and serialization finish before writing the file.
     fn load_and_save(path: &Path, locator: &[&str]) -> Result<Self, ConfigError> {
         let document = read_document(path)?;
         let exists = document.is_some();
@@ -114,6 +164,16 @@ pub trait RootConfig: Config {
 
     /// Reads the destination and replaces the selected table with this configuration.
     /// An empty locator selects the document root.
+    ///
+    /// Existing comments and unknown keys inside the selected table are replaced
+    /// by the serialized configuration and its field documentation. Entries
+    /// outside that table remain. This method always writes and backs up an
+    /// existing file, even if the configuration has not changed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError`] for invalid destination TOML, a non-table locator
+    /// component, serialization failure, or file I/O failure.
     fn update(&self, path: &Path, locator: &[&str]) -> Result<(), ConfigError> {
         let document = read_document(path)?;
         let exists = document.is_some();

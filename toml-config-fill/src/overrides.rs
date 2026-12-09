@@ -2,7 +2,30 @@
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+/// Selects the serializable payload for an explicit field override.
+///
+/// The [`Config`](crate::Config) derive wraps this payload in `Option` in the
+/// generated override struct. `None` means that no override was supplied.
+/// Derived structs use their generated override type. Collections use the whole
+/// collection. `Option<T>` uses `T::Overrides`, with no separate clear-to-`None` value.
+///
+/// # Examples
+///
+/// Custom scalar types can use themselves as the payload:
+///
+/// ```
+/// use serde::{Deserialize, Serialize};
+/// use toml_config_fill::ConfigField;
+///
+/// #[derive(Deserialize, Serialize)]
+/// struct Label(String);
+///
+/// impl ConfigField for Label {
+///     type Overrides = Self;
+/// }
+/// ```
 pub trait ConfigField {
+    /// The explicit value to serialize when an override is present.
     type Overrides: Serialize;
 }
 

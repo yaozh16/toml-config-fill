@@ -60,6 +60,15 @@ impl<T: Config> FieldComments for Field<'_, Vec<T>> {
     }
 }
 
+// Present optional lists retain the list and element field documentation.
+impl<T: Config> FieldComments for Field<'_, Option<Vec<T>>> {
+    fn add_comments(self, table: &mut Table, name: Option<&str>, docs: &str) {
+        if let Some(values) = self.0 {
+            Field::new(values).add_comments(table, name, docs);
+        }
+    }
+}
+
 fn add_field_comment(table: &mut Table, name: &str, docs: &str) {
     if docs.is_empty() {
         return;

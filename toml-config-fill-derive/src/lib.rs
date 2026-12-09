@@ -1,4 +1,8 @@
 //! Derives the configuration contract and maps Rust documentation to serialized TOML fields.
+//!
+//! Use the `Config` macro re-exported by `toml-config-fill` in applications.
+//! The main crate's user guide covers defaults, nested configuration, overrides,
+//! and file persistence.
 
 mod deserialize;
 mod fields;
@@ -13,6 +17,17 @@ use syn::{parse_macro_input, parse_quote, Attribute, DeriveInput, Expr, Lit, Met
 /// Implements the TOML configuration contract for a Serde-serializable named struct.
 ///
 /// The derive provides deserialization through the same Serde field declarations.
+/// Derive `serde::Serialize` alongside this macro. Do not also derive
+/// `serde::Deserialize`, because this macro generates that implementation.
+///
+/// This macro also generates an override struct by appending `Overrides` to the
+/// original struct's name. It has optional fields and implements `Default` and
+/// `serde::Serialize`. Unset override fields
+/// are omitted from serialization. Each serialized field type must implement
+/// `toml_config_fill::ConfigField`.
+///
+/// Field doc comments become comments on newly serialized TOML entries. Serde
+/// names control output keys. The input must be a struct with named fields.
 #[proc_macro_derive(Config, attributes(serde))]
 pub fn derive_config(input: TokenStream) -> TokenStream {
     expand(&parse_macro_input!(input as DeriveInput))

@@ -75,8 +75,14 @@ port = 8080
 Use `Server::load` to read the configuration without writing defaults back to the file.
 <!-- quick-start:end -->
 
+## Documentation
+
+Read the [user guide](https://docs.rs/toml-config-fill/latest/toml_config_fill/) for defaults, nested configuration, overrides, and file write behavior. The guide is included in the published crate and its rustdoc home page.
+
+Run `cargo doc --open` to browse the API documentation locally. Maintainers can use the [code layout](https://github.com/yaozh16/toml-config-fill/blob/main/docs/architecture/code-layout.md) and [documentation inventory](https://github.com/yaozh16/toml-config-fill/blob/main/docs/architecture/doc-layout.md).
+
 <!-- license:begin -->
 ## License
 
-[MulanPSL-2.0](LICENSE)
+[MulanPSL-2.0](https://github.com/yaozh16/toml-config-fill/blob/main/LICENSE)
 <!-- license:end -->
