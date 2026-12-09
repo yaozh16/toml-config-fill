@@ -3,8 +3,8 @@ members = ["crates/toml-config-fill", "crates/toml-config-fill-derive"]
 resolver = "2"
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 repository = "https://github.com/yaozh16/toml-config-fill"
 
 [workspace.dependencies]
-toml-config-fill-derive = { version = "0.1.1", path = "crates/toml-config-fill-derive" }
+toml-config-fill-derive = { version = "0.1.2", path = "crates/toml-config-fill-derive" }
