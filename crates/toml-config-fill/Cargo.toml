@@ -1,0 +1,22 @@
+[package]
+name = "toml-config-fill"
+version.workspace = true
+edition = "2021"
+license = "MulanPSL-2.0"
+repository.workspace = true
+description = "Read and complete typed TOML configuration while preserving user values and comments"
+
+[dependencies]
+toml-config-fill-derive.workspace = true
+serde = { version = "1.0", features = ["derive"] }
+tempfile = "3.20"
+thiserror = "2.0"
+time = "0.3"
+toml_edit = { version = "0.22", features = ["serde"] }
+[lints.rust]
+unsafe_code = "forbid"
+rust_2018_idioms = { level = "deny", priority = -1 }
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
