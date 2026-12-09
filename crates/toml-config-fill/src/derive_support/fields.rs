@@ -125,3 +125,47 @@ impl<T: Config> FieldKeys for FieldSchema<Vec<T>> {
         }
     }
 }
+
+// Dynamic keys identify configurations. Only their values have a closed field set.
+macro_rules! map_fields {
+    ($map:ty, $($parameter:ident),*) => {
+        impl<T: Config, $($parameter),*> FieldKeys for FieldSchema<$map> {
+            fn prepare_table(self, input: &dyn TableLike, defaults: &mut dyn TableLike) {
+                for (key, default) in defaults.iter_mut() {
+                    if let Some(input) = input.get(key.get()) {
+                        FieldSchema::<T>::new().prepare_nested(input, default);
+                    }
+                }
+            }
+
+            fn prepare_nested(self, input: &Item, defaults: &mut Item) {
+                if let (Some(input), Some(defaults)) =
+                    (input.as_table_like(), defaults.as_table_like_mut())
+                {
+                    self.prepare_table(input, defaults);
+                }
+            }
+
+            fn recognizes_field(self, _key: &str) -> bool {
+                true
+            }
+
+            fn collect_field(self, _key: &str, item: &Item, path: &str, unknown: &mut Vec<String>) {
+                FieldSchema::<T>::new().collect_nested(item, path, unknown);
+            }
+
+            fn collect_nested(self, item: &Item, path: &str, unknown: &mut Vec<String>) {
+                if let Some(table) = item.as_table_like() {
+                    for (key, value) in table.iter() {
+                        FieldSchema::<T>::new().collect_nested(
+                            value, &format!("{path}.{key}"), unknown,
+                        );
+                    }
+                }
+            }
+        }
+    };
+}
+
+map_fields!(std::collections::BTreeMap<String, T>,);
+map_fields!(std::collections::HashMap<String, T, S>, S);

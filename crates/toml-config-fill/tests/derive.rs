@@ -191,3 +191,157 @@ fn completes_inline_configuration_without_losing_aliases_or_future_fields() {
     assert_eq!(A::load_and_save(&path, &["A"]).unwrap(), first);
     assert_eq!(fs::read_to_string(&path).unwrap(), written);
 }
+
+#[test]
+fn completes_dynamic_groups_in_both_map_types() {
+    use std::collections::{BTreeMap, HashMap};
+    use std::hash::{BuildHasherDefault, DefaultHasher};
+
+    #[derive(Debug, PartialEq, Serialize, Config)]
+    struct GroupConfig {
+        #[serde(default)]
+        enabled: bool,
+    }
+
+    #[derive(Debug, PartialEq, Serialize, Config)]
+    struct Groups {
+        service_group: BTreeMap<String, GroupConfig>,
+        hash_group: HashMap<String, GroupConfig, BuildHasherDefault<DefaultHasher>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        labels: Option<BTreeMap<String, String>>,
+    }
+
+    impl RootConfig for Groups {}
+
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("groups.toml");
+    fs::write(
+        &path,
+        "[service_group.blue]\nenabled = true # keep\n\n[service_group.green]\n\n[hash_group.blue]\nenabled = true\n\n[hash_group.green]\n",
+    )
+    .unwrap();
+
+    let config = Groups::load_and_save(&path, &[]).unwrap();
+    assert_eq!(config.service_group.len(), 2);
+    assert_eq!(config.hash_group.len(), 2);
+    assert!(config.service_group["blue"].enabled);
+    assert!(config.hash_group["blue"].enabled);
+    assert!(!config.service_group["green"].enabled);
+    assert!(!config.hash_group["green"].enabled);
+    assert!(config.labels.is_none());
+
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(written.contains("enabled = true # keep"));
+    let document: DocumentMut = written.parse().unwrap();
+    assert_eq!(
+        document["service_group"]["green"]["enabled"].as_bool(),
+        Some(false)
+    );
+    assert_eq!(
+        document["hash_group"]["green"]["enabled"].as_bool(),
+        Some(false)
+    );
+    let (_, state) = Groups::parse_toml_table(document.as_table()).unwrap();
+    assert_eq!(state, ConfigState::Clean);
+    assert_eq!(Groups::load_and_save(&path, &[]).unwrap(), config);
+    assert_eq!(fs::read_to_string(&path).unwrap(), written);
+
+    let overrides = GroupsOverrides {
+        service_group: Some(config.service_group),
+        hash_group: Some(config.hash_group),
+        labels: Some(BTreeMap::from([("region".to_owned(), "east".to_owned())])),
+    };
+    let document = toml_config_fill::toml_edit::ser::to_document(&overrides).unwrap();
+    assert_eq!(
+        document["service_group"]["blue"]["enabled"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        document["hash_group"]["green"]["enabled"].as_bool(),
+        Some(false)
+    );
+    assert_eq!(document["labels"]["region"].as_str(), Some("east"));
+}
+
+#[test]
+fn preserves_map_value_aliases_comments_and_unknown_fields() {
+    use std::collections::{BTreeMap, HashMap};
+
+    #[derive(Debug, PartialEq, Serialize, Config)]
+    struct Group {
+        #[serde(alias = "old_enabled")]
+        enabled: bool,
+        /// Retry count
+        #[serde(default)]
+        retries: u16,
+    }
+
+    #[derive(Debug, PartialEq, Serialize, Config)]
+    struct Groups {
+        tree: BTreeMap<String, Group>,
+        hash: HashMap<String, Group>,
+    }
+    impl RootConfig for Groups {}
+
+    for source in [
+        "[tree.blue]\nold_enabled = true\nfuture = 1\n[hash.green]\nold_enabled = false\nfuture = 2\n",
+        "tree = { blue = { old_enabled = true, future = 1 } }\nhash = { green = { old_enabled = false, future = 2 } }\n",
+    ] {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("groups.toml");
+        fs::write(&path, source).unwrap();
+        let config = Groups::load_and_save(&path, &[]).unwrap();
+        let written = fs::read_to_string(&path).unwrap();
+        let document: DocumentMut = written.parse().unwrap();
+        for (map, key) in [("tree", "blue"), ("hash", "green")] {
+            let group = document[map][key].as_table_like().unwrap();
+            assert!(group.contains_key("old_enabled"));
+            assert!(!group.contains_key("enabled"));
+            assert!(group.contains_key("future"));
+            assert_eq!(group.get("retries").unwrap().as_integer(), Some(0));
+        }
+        let mut unknown = Vec::new();
+        Groups::collect_unknown_fields(document.as_table(), "", &mut unknown);
+        unknown.sort();
+        assert_eq!(unknown, ["hash.green.future", "tree.blue.future"]);
+        assert_eq!(Groups::load_and_save(&path, &[]).unwrap(), config);
+        assert_eq!(fs::read_to_string(&path).unwrap(), written);
+        let rendered = DocumentMut::from(config.try_to_toml_table().unwrap()).to_string();
+        assert_eq!(rendered.matches("# Retry count").count(), 2);
+        if source.starts_with('[') {
+            assert_eq!(written.matches("# Retry count").count(), 2);
+        }
+    }
+}
+
+#[test]
+fn reads_and_writes_sets_and_their_overrides() {
+    use std::collections::{BTreeSet, HashSet};
+    use std::hash::{BuildHasherDefault, DefaultHasher};
+
+    #[derive(Debug, PartialEq, Serialize, Config)]
+    struct Sets {
+        tree: BTreeSet<String>,
+        hash: HashSet<String, BuildHasherDefault<DefaultHasher>>,
+    }
+    impl RootConfig for Sets {}
+
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("sets.toml");
+    fs::write(&path, "tree = ['b', 'a', 'a']\nhash = ['b', 'a', 'a']\n").unwrap();
+    let config = Sets::load(&path, &[]).unwrap();
+    assert_eq!(config.tree.len(), 2);
+    assert_eq!(config.hash.len(), 2);
+    assert!(config.tree.contains("a"));
+    assert!(config.hash.contains("b"));
+    config.update(&path, &[]).unwrap();
+    assert_eq!(Sets::load(&path, &[]).unwrap(), config);
+
+    let overrides = SetsOverrides {
+        tree: Some(config.tree),
+        hash: Some(config.hash),
+    };
+    let document = toml_config_fill::toml_edit::ser::to_document(&overrides).unwrap();
+    assert_eq!(document["tree"].as_array().unwrap().len(), 2);
+    assert_eq!(document["hash"].as_array().unwrap().len(), 2);
+}

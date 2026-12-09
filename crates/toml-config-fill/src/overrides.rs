@@ -1,5 +1,6 @@
 //! Maps configuration fields to typed, sparse overrides without copying their defaults.
 use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub trait ConfigField {
     type Overrides: Serialize;
@@ -41,5 +42,22 @@ impl<T: ConfigField> ConfigField for Option<T> {
 }
 
 impl<T: Serialize> ConfigField for Vec<T> {
+    type Overrides = Self;
+}
+
+// Maps use complete values in overrides, as vectors do.
+impl<K: Serialize, V: Serialize> ConfigField for BTreeMap<K, V> {
+    type Overrides = Self;
+}
+
+impl<K: Serialize, V: Serialize, S> ConfigField for HashMap<K, V, S> {
+    type Overrides = Self;
+}
+
+impl<T: Serialize> ConfigField for BTreeSet<T> {
+    type Overrides = Self;
+}
+
+impl<T: Serialize, S> ConfigField for HashSet<T, S> {
     type Overrides = Self;
 }

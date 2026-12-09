@@ -79,3 +79,29 @@ fn add_field_comment(table: &mut Table, name: &str, docs: &str) {
         Some(Item::None) | None => {}
     }
 }
+
+// Match each dynamic table to its configuration value before adding field comments.
+macro_rules! map_comments {
+    ($map:ty, $($parameter:ident),*) => {
+        impl<T: Config, $($parameter),*> FieldComments for Field<'_, $map> {
+            fn add_comments(self, table: &mut Table, name: Option<&str>, docs: &str) {
+                let children = if let Some(name) = name {
+                    add_field_comment(table, name, docs);
+                    table.get_mut(name).and_then(Item::as_table_mut)
+                } else {
+                    Some(table)
+                };
+                if let Some(children) = children {
+                    for (key, value) in self.0.iter() {
+                        if let Some(child) = children.get_mut(key).and_then(Item::as_table_mut) {
+                            value.add_toml_comments(child);
+                        }
+                    }
+                }
+            }
+        }
+    };
+}
+
+map_comments!(std::collections::BTreeMap<String, T>,);
+map_comments!(std::collections::HashMap<String, T, S>, S);
